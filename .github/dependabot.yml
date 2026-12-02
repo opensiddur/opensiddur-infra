@@ -8,10 +8,16 @@ updates:
       dev-patches:
         patterns: [httpx, pytest, ruff]
         update-types: [patch]
-      other-patches:
+      routine-updates:
         patterns: ["*"]
-        exclude-patterns: [httpx, pytest, ruff]
+        update-types: [minor, patch]
+      dev-security-patches:
+        applies-to: security-updates
+        patterns: [httpx, pytest, ruff]
         update-types: [patch]
+      security-updates:
+        applies-to: security-updates
+        patterns: ["*"]
   - package-ecosystem: npm
     directory: /web
     schedule: {interval: weekly}
@@ -20,26 +26,34 @@ updates:
         dependency-type: development
         patterns: ["@testing-library/react", "@types/react", "@types/react-dom"]
         update-types: [patch]
-      other-dev-patches:
+      routine-updates:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      dev-security-patches:
+        applies-to: security-updates
         dependency-type: development
-        patterns: ["*"]
-        exclude-patterns: ["@testing-library/react", "@types/react", "@types/react-dom"]
+        patterns: ["@testing-library/react", "@types/react", "@types/react-dom"]
         update-types: [patch]
-      runtime-patches:
-        dependency-type: production
+      security-updates:
+        applies-to: security-updates
         patterns: ["*"]
-        update-types: [patch]
   - package-ecosystem: terraform
     directory: /infrastructure
     schedule: {interval: weekly}
     groups:
-      provider-patches:
+      routine-updates:
         patterns: ["*"]
-        update-types: [patch]
+        update-types: [minor, patch]
+      security-updates:
+        applies-to: security-updates
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly}
     groups:
-      action-patches:
+      routine-updates:
         patterns: ["*"]
-        update-types: [patch]
+        update-types: [minor, patch]
+      security-updates:
+        applies-to: security-updates
+        patterns: ["*"]

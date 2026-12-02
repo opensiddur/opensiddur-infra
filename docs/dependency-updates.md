@@ -1,34 +1,24 @@
 # Dependency updates
 
-## Temporary web audit exception
+## Web security audit
 
-CI runs `python3 scripts/check_npm_audit.py`. Production dependencies retain
-`npm audit --omit=dev --audit-level=high` without exceptions. The full audit
-temporarily permits only
-[GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)
-for locked, development-only `picomatch` **4.0.7**, including findings npm
-propagates through Vite, Vitest, tinyglobby, fdir and the React plugin. Other
-high/critical advisories, production exposure, changed picomatch versions,
-invalid reports and audit execution errors still fail.
+CI runs `npm --prefix web audit --audit-level=high` without exceptions for
+production or development dependencies. The Firebase WebSocket dependency chain
+is locked to `websocket-driver` 0.8.3 and `websocket-extensions` 0.3.0 to resolve
+the security audit findings that blocked PR #56.
 
-The advisory was reviewed on November 17, 2026 and blocked Ruff PR #32 despite
-passing builds and tests. At review time npm's latest picomatch was 4.0.7,
-GitHub listed no patched version, and the production audit was clean. The risk
-is regular expression denial of service from attacker-controlled glob patterns;
-this project uses picomatch through development tooling, not its browser runtime.
-This exception accepts that tooling risk temporarily; it does not fix picomatch.
-
-The exception expires at **2026-12-01 00:00 UTC**, when CI fails until it is
-removed or explicitly reviewed. Once a patched release is available, update the
-lockfile, restore `npm --prefix web audit --audit-level=high` in CI and remove
-the wrapper and its exception-specific tests. Do not use `npm audit fix --force`
-to downgrade Vite/Vitest as a substitute for a patched picomatch release.
+The former development-only picomatch exception has been removed. GitHub
+[withdrew the advisory](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)
+because it was not a security issue; the full audit now reports no vulnerabilities.
 
 ## Dependabot policy
 
-Dependabot checks all four ecosystems weekly. Patch updates are grouped per
-ecosystem, with separate groups for the auto-merge allowlist. Minor and major
-updates remain separate PRs; security updates retain Dependabot's separate,
+Dependabot checks all four ecosystems weekly. Minor and patch version updates
+are grouped per ecosystem, with separate patch groups for the auto-merge
+allowlist. The allowlist groups come first so matching patches stay eligible for
+auto-merge; allowlisted minor updates join the routine review group. Major
+version updates remain separate PRs. Security updates have separate groups per
+ecosystem, including separate allowlisted patch groups, and retain Dependabot's
 immediate handling.
 
 The auto-merge workflow accepts only verified Dependabot commits targeting `main`
@@ -63,10 +53,11 @@ time, repository auto-merge was disabled and `main` required `python`, `web`, an
 2. Preserve the existing required checks on `main`. Also require
    `production-pins` if all Checks jobs should gate merging. Do not grant the
    workflow a branch-protection bypass.
-3. Under `main` branch protection, enable **Require merge queue** and select
-   squash merging. Keep **Only merge non-failing pull requests** enabled. The
-   Checks workflow now handles `merge_group`, allowing the queue to test the
-   latest base plus preceding queued changes without manual branch updates.
+3. Enable squash merging. The current workflow uses `GITHUB_TOKEN`, which cannot
+   add PRs to a merge queue. To use a queue, first configure a GitHub App token
+   or suitable personal access token for the merge step. The Checks workflow
+   handles `merge_group` so queue checks can test the latest base plus preceding
+   queued changes.
 4. Existing eligible PRs need a new Dependabot push/rebase or reopen event to run
    the new workflow. New PRs are handled automatically. If required approvals are
    introduced later, they still need to be supplied before merging.
