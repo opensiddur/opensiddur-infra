@@ -26,9 +26,12 @@ to downgrade Vite/Vitest as a substitute for a patched picomatch release.
 
 ## Dependabot policy
 
-Dependabot checks all four ecosystems weekly. Patch updates are grouped per
-ecosystem, with separate groups for the auto-merge allowlist. Minor and major
-updates remain separate PRs; security updates retain Dependabot's separate,
+Dependabot checks all four ecosystems weekly. Minor and patch version updates
+are grouped per ecosystem, with separate patch groups for the auto-merge
+allowlist. The allowlist groups come first so matching patches stay eligible for
+auto-merge; allowlisted minor updates join the routine review group. Major
+version updates remain separate PRs. Security updates have separate groups per
+ecosystem, including separate allowlisted patch groups, and retain Dependabot's
 immediate handling.
 
 The auto-merge workflow accepts only verified Dependabot commits targeting `main`
@@ -63,10 +66,11 @@ time, repository auto-merge was disabled and `main` required `python`, `web`, an
 2. Preserve the existing required checks on `main`. Also require
    `production-pins` if all Checks jobs should gate merging. Do not grant the
    workflow a branch-protection bypass.
-3. Under `main` branch protection, enable **Require merge queue** and select
-   squash merging. Keep **Only merge non-failing pull requests** enabled. The
-   Checks workflow now handles `merge_group`, allowing the queue to test the
-   latest base plus preceding queued changes without manual branch updates.
+3. Enable squash merging. The current workflow uses `GITHUB_TOKEN`, which cannot
+   add PRs to a merge queue. To use a queue, first configure a GitHub App token
+   or suitable personal access token for the merge step. The Checks workflow
+   handles `merge_group` so queue checks can test the latest base plus preceding
+   queued changes.
 4. Existing eligible PRs need a new Dependabot push/rebase or reopen event to run
    the new workflow. New PRs are handled automatically. If required approvals are
    introduced later, they still need to be supplied before merging.
