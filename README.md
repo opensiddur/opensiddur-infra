@@ -16,7 +16,7 @@ uv run pytest
 npm --prefix web ci
 npm --prefix web test
 npm --prefix web run build
-python3 scripts/check_npm_audit.py
+npm --prefix web audit --audit-level=high
 terraform -chdir=infrastructure init -backend=false
 terraform -chdir=infrastructure validate
 ```
