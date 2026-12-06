@@ -20,6 +20,7 @@ import { Allowance, PublishedPresets, SettingHelp, projectLabel } from "./Builde
 import { SearchSelect } from "./SearchSelect";
 import { LicenseNotice } from "./LicenseNotice";
 import { BuildProgress } from "./BuildProgress";
+import { BuildProblems } from "./BuildProblems";
 import { RequiredMark } from "./RequiredMark";
 import { AccountDataControls } from "./AccountDataControls";
 import { PresetNameForm } from "./PresetNameForm";
@@ -623,11 +624,15 @@ export function App() {
                         "· Expires " +
                           new Date(b.expires * 1000).toLocaleDateString()}
                     </p>
-                    {Object.entries(b.results || {}).map(([f, r]) => (
+                    {Object.entries(b.results || {})
+                      // Settings problems are listed by BuildProblems, below.
+                      .filter(([f, r]) => !(f === "build" && (r as Value).problems?.length))
+                      .map(([f, r]) => (
                       <p key={f}>
                         {f}: {(r as Value).state} {(r as Value).message}
                       </p>
                     ))}
+                    <BuildProblems build={b} />
                     <div className="row wrap">
                       {b.artifacts.filter((a: Value) => !/\.(log|blg)$/.test(a.name)).map((a: Value) => (
                         <button

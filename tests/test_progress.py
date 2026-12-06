@@ -33,12 +33,40 @@ class Outputs:
         }
 
 
+SYNTHETIC_PROBLEMS = [
+    {
+        "severity": "error",
+        "code": "unresolved-transclusion",
+        "message": "The book includes urn:x-opensiddur:test:front, which none of ...",
+        "fix": "Add synthetic-en to priority.transclusion, after synthetic.",
+        "urn": "urn:x-opensiddur:test:front",
+        "suggested_projects": ["synthetic-en"],
+        "add_after": "synthetic",
+        "leave_out": [],
+    },
+    {
+        "severity": "error",
+        "code": "target-not-found",
+        "message": "No project carries urn:x-opensiddur:test:gone.",
+        "fix": None,
+        "urn": "urn:x-opensiddur:test:gone",
+    },
+    {
+        "severity": "warning",
+        "code": "coarsened",
+        "message": "A synthetic warning.",
+        "fix": None,
+    },
+]
+
+
 class ProgressTests(unittest.TestCase):
     def test_plan_deduplicates_compilation_and_preserves_execution_order(self):
         self.assertEqual(
             [step["id"] for step in build_steps("full", ["pdf", "html", "xml", "tex"])],
             [
                 "prepare",
+                "check",
                 "compile-electronic",
                 "html",
                 "compile-print",
@@ -65,7 +93,22 @@ class ProgressTests(unittest.TestCase):
             self.assertTrue(data.endswith(b"ERROR END"))
             self.assertIn(b"Log truncated", data)
 
-    def run_worker(self, cancel=False, formats=("pdf",)):
+    def run_worker(
+        self,
+        cancel=False,
+        check="clean",
+        catalog=None,
+        old_steps=False,
+        kind="full",
+        formats=("pdf",),
+    ):
+        """Run a full PDF build against fake subprocesses.
+
+        ``check`` is what the settings check does: "clean" (exit 0), "errors" (exit 2,
+        writing SYNTHETIC_PROBLEMS), "usage" (exit 2, no report) or "broken" (exit 1).
+        ``old_steps`` stores the step plan of a build queued before the check existed.
+        """
+        modules = []
         store, outputs = MemoryStore(), Outputs()
         self.store = store
         store.atomic(
@@ -83,14 +126,21 @@ class ProgressTests(unittest.TestCase):
         )
         builds = Builds(store, "test")
         row = builds.submit(
-            "owner", {"book": {"project": "synthetic"}}, list(formats), "full", "test"
+            "owner", {"book": {"project": "synthetic"}}, list(formats), kind, "test"
         )
+        if old_steps:
+            builds.update(
+                row["id"],
+                steps=[step for step in row["steps"] if step["id"] != "check"],
+            )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "database").mkdir()
             (root / "database/reference.db").write_bytes(b"synthetic DB")
             (root / "release.json").write_text(json.dumps({"release": "test"}))
             (root / "notices.json").write_text("{}")
+            if catalog is not None:
+                (root / "catalog.json").write_text(json.dumps(catalog))
             config = replace(
                 Config(), release="test", processor=str(root), bundle=str(root)
             )
@@ -100,8 +150,23 @@ class ProgressTests(unittest.TestCase):
 
                 def __init__(self, command, **kwargs):
                     module = command[3]
-                    self.returncode = 1 if module.endswith("pdf.pdf") else 0
+                    modules.append(module)
                     self.first = True
+                    if module == "opensiddur.exporter.check_book":
+                        self.returncode = {
+                            "clean": 0,
+                            "errors": 2,
+                            "usage": 2,
+                            "broken": 1,
+                        }[check]
+                        kwargs["stdout"].write(b"SYNTHETIC CHECK REPORT\n")
+                        kwargs["stdout"].flush()
+                        if check == "errors":
+                            Path(command[command.index("--json") + 1]).write_text(
+                                json.dumps({"problems": SYNTHETIC_PROBLEMS})
+                            )
+                        return
+                    self.returncode = 1 if module.endswith("pdf.pdf") else 0
                     if self.returncode:
                         kwargs["stdout"].write(b"SYNTHETIC PDF ERROR\n")
                         kwargs["stdout"].flush()
@@ -136,6 +201,7 @@ class ProgressTests(unittest.TestCase):
                         execute(row["id"], config, store, outputs)
                 else:
                     execute(row["id"], config, store, outputs)
+        self.modules = modules
         return builds.get("owner", row["id"]), outputs
 
     def test_pdf_failure_preserves_private_logs_and_actual_pass(self):
@@ -154,6 +220,77 @@ class ProgressTests(unittest.TestCase):
         self.assertIn(b"SYNTHETIC PDF ERROR", logs["worker.log"])
         self.assertEqual(logs["pdf.log"], b"Synthetic TeX failure")
         self.assertNotIn("SYNTHETIC", json.dumps(row["results"]))
+
+    def test_settings_check_runs_first_for_the_destinations_built(self):
+        row, _ = self.run_worker()
+        self.assertEqual(self.modules[0], "opensiddur.exporter.check_book")
+        steps = {step["id"]: step for step in row["steps"]}
+        self.assertEqual(steps["check"]["state"], "succeeded")
+
+    def test_settings_check_errors_fail_the_build_before_compiling(self):
+        catalog = {
+            "projects": [
+                {"id": "synthetic-en", "title": "Synthetic Book", "language": "en"}
+            ]
+        }
+        row, outputs = self.run_worker(check="errors", catalog=catalog)
+        self.assertEqual(row["state"], "failed")
+        self.assertEqual(self.modules, ["opensiddur.exporter.check_book"])
+        steps = {step["id"]: step["state"] for step in row["steps"]}
+        self.assertEqual(steps["check"], "failed")
+        self.assertEqual(steps["compile-print"], "skipped")
+        self.assertEqual(steps["pdf"], "skipped")
+        build = row["results"]["build"]
+        self.assertIn(
+            "Fix: Add “Synthetic Book” (en) to Text priorities on the Sources tab.",
+            build["message"],
+        )
+        self.assertIn("…and 1 more.", build["message"])
+        self.assertIn("2 problems; all are listed in worker.log", build["message"])
+        self.assertEqual(len(build["problems"]), 2)
+        self.assertEqual(
+            build["problems"][1],
+            {"message": "No project carries urn:x-opensiddur:test:gone.", "fix": None},
+        )
+        logs = {
+            item["name"]: outputs.files[item["object"]]
+            for item in row["artifacts"]
+            if item["name"].endswith(".log")
+        }
+        self.assertIn(b"=== Checking settings ===", logs["worker.log"])
+        # No book was produced: the daily count is given back (#59).
+        self.assertEqual(self.store.get(row["user_quota"])["counts"]["full"], 0)
+        self.assertIn(b"SYNTHETIC CHECK REPORT", logs["worker.log"])
+
+    def test_a_broken_settings_check_does_not_stop_the_build(self):
+        row, outputs = self.run_worker(check="broken")
+        steps = {step["id"]: step["state"] for step in row["steps"]}
+        self.assertEqual(steps["check"], "skipped")
+        self.assertEqual(steps["compile-print"], "succeeded")
+        log = next(
+            outputs.files[item["object"]]
+            for item in row["artifacts"]
+            if item["name"] == "worker.log"
+        )
+        self.assertIn(b"The settings check could not run", log)
+
+    def test_a_build_queued_before_the_check_existed_is_checked(self):
+        row, _ = self.run_worker(old_steps=True)
+        ids = [step["id"] for step in row["steps"]]
+        self.assertEqual(ids[:3], ["prepare", "check", "compile-print"])
+        self.assertEqual(row["steps"][1]["state"], "succeeded")
+
+    def test_an_exit_2_without_a_report_is_the_check_broken_not_the_settings(self):
+        row, _ = self.run_worker(check="usage")
+        steps = {step["id"]: step["state"] for step in row["steps"]}
+        self.assertEqual(steps["check"], "skipped")
+        self.assertEqual(steps["compile-print"], "succeeded")
+
+    def test_previews_are_not_checked(self):
+        catalog = {"projects": [{"id": "synthetic", "language": "he"}]}
+        row, _ = self.run_worker(kind="pdf", check="errors", catalog=catalog)
+        self.assertNotIn("check", [step["id"] for step in row["steps"]])
+        self.assertNotIn("opensiddur.exporter.check_book", self.modules)
 
     def test_cancellation_does_not_publish_logs_or_artifacts(self):
         row, outputs = self.run_worker(cancel=True)
