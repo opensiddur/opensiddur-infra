@@ -20,6 +20,7 @@ import { Allowance, PublishedPresets, SettingHelp, projectLabel } from "./Builde
 import { SearchSelect } from "./SearchSelect";
 import { LicenseNotice } from "./LicenseNotice";
 import { BuildProgress } from "./BuildProgress";
+import { BuildProblems } from "./BuildProblems";
 import { RequiredMark } from "./RequiredMark";
 import { AccountDataControls } from "./AccountDataControls";
 import { PresetNameForm } from "./PresetNameForm";
@@ -628,6 +629,7 @@ export function App() {
                         {f}: {(r as Value).state} {(r as Value).message}
                       </p>
                     ))}
+                    <BuildProblems build={b} />
                     <div className="row wrap">
                       {b.artifacts.filter((a: Value) => !/\.(log|blg)$/.test(a.name)).map((a: Value) => (
                         <button

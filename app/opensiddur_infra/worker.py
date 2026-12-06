@@ -17,6 +17,7 @@ from .builds import Builds, Rejected
 from .config import Config
 from .fonts import embed_html_fonts
 from .progress import Progress, build_steps, copy_log
+from .settings_check import SettingsCheckFailed, destinations, failure
 from .storage import Storage
 from .store import FirestoreStore
 
@@ -204,6 +205,7 @@ def execute(identifier, config=None, store=None, storage=None):
                     "compile-" + str(args[args.index("--destination") + 1])
                     if module.endswith("compiler")
                     else {
+                        "opensiddur.exporter.check_book": "check",
                         "opensiddur.exporter.html.html": "html",
                         "opensiddur.exporter.tex.latex": "tex",
                         "opensiddur.exporter.pdf.pdf": "pdf",
@@ -255,6 +257,17 @@ def execute(identifier, config=None, store=None, storage=None):
                                 progress.pdf_pass(json.loads(progress_file.read_text()))
                             except (OSError, ValueError):
                                 pass
+                        if step == "check" and process.returncode == 2:
+                            # Errors found: every one is in the log, the first few on the
+                            # build, in words the builder's user can act on.
+                            raise failure(
+                                work / "settings-check.json",
+                                json.loads(
+                                    (Path(config.bundle) / "catalog.json").read_text()
+                                )
+                                if (Path(config.bundle) / "catalog.json").exists()
+                                else {},
+                            )
                         if process.returncode:
                             if os.getenv("SAMPLE_DIAGNOSTICS") == "true" and row[
                                 "settings"
@@ -279,6 +292,30 @@ def execute(identifier, config=None, store=None, storage=None):
                         if process.poll() is None:
                             os.killpg(process.pid, signal.SIGKILL)
                             process.wait()
+
+            try:
+                run(
+                    "opensiddur.exporter.check_book",
+                    [
+                        settings_file,
+                        "--json",
+                        work / "settings-check.json",
+                        *(
+                            argument
+                            for destination in destinations(row["type"], row["formats"])
+                            for argument in ("--destination", destination)
+                        ),
+                    ],
+                    "Checking settings",
+                )
+            except RuntimeError:
+                # The check itself broke. The compile is the final judge of the settings,
+                # and a fault in the check must not stop a build that would succeed.
+                with (work / "worker.log").open("a") as log:
+                    log.write(
+                        "The settings check could not run; compiling without it.\n"
+                    )
+                progress.set("check", "skipped")
 
             def compile_file(destination):
                 compiled = work / f"compiled-{destination}.xml"
@@ -448,12 +485,19 @@ def execute(identifier, config=None, store=None, storage=None):
                     "build": {
                         "state": "failed",
                         "message": str(exc)
-                        if isinstance(exc, Stopped)
+                        if isinstance(exc, (Stopped, SettingsCheckFailed))
                         else "Build failed. Download the build logs for details.",
+                        **(
+                            {"problems": exc.problems}
+                            if isinstance(exc, SettingsCheckFailed)
+                            else {}
+                        ),
                     }
                 },
                 checkpoint_artifacts,
             )
+            if isinstance(exc, SettingsCheckFailed):
+                return  # The user's settings, reported to the user: not a worker fault.
             raise RuntimeError(
                 "Build failed; private diagnostics recorded when available"
             ) from None
