@@ -281,7 +281,9 @@ Current defaults are defined in [builds.py](../app/opensiddur_infra/builds.py):
 
 A full build that fails, or is cancelled before any format finishes, is charged
 the runtime it used but does not count toward the daily book limit. A build that
-produced at least one format (including a partial build) counts.
+produced at least one format counts. This includes a partial build, and a build
+cancelled after a format finished, even though a cancelled build keeps no files.
+A format has finished when its step is recorded as succeeded.
 
 Days follow the quota ledger’s UTC date. Each account can have one outstanding
 full build and one outstanding sample. Worker claims allow two simultaneous

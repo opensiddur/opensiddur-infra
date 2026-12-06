@@ -21,10 +21,18 @@ class Rejected(Exception):
         self.status = status
 
 
-def produced_book(results):
-    """Whether any requested format finished; ``build`` holds the overall message."""
+def produced_book(row, results):
+    """Whether any requested format finished.
+
+    Format steps are recorded as they finish, so they survive a worker that is
+    stopped before it reports results; ``results`` covers callers that pass them.
+    """
+    formats = set(row.get("formats") or [])
     return any(
-        name != "build"
+        step["id"] in formats and step["state"] == "succeeded"
+        for step in row.get("steps", [])
+    ) or any(
+        name in formats
         and isinstance(result, dict)
         and result.get("state") == "succeeded"
         for name, result in (results or {}).items()
@@ -243,7 +251,7 @@ class Builds:
             # A book that was never produced is charged its runtime but not a book.
             refund_count = row["type"] == "full" and (
                 final == "failed"
-                or (final == "cancelled" and not produced_book(results))
+                or (final == "cancelled" and not produced_book(row, results))
             )
             for quota_key in (row["user_quota"], row["global_quota"]):
                 quota = values[quota_key]

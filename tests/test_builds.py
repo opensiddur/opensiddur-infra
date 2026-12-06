@@ -113,27 +113,42 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(self.counts(row), (0, 0))
         self.assertEqual(self.store.get(row["user_quota"])["seconds"], 0)
 
-    def test_cancelled_build_counts_only_if_a_book_was_produced(self):
-        produced = self.submit(key="produced")
-        self.builds.claim(produced["id"], "run")
-        self.builds.cancel(self.owner, produced["id"])
-        self.builds.finish(
-            produced["id"],
-            "failed",
-            {"html": {"state": "succeeded"}, "build": {"message": "Cancelled"}},
-        )
-        self.assertEqual(self.counts(produced), (1, 1))
-        nothing = self.submit(key="nothing")
-        self.builds.claim(nothing["id"], "run")
+    def finish_cancelled(self, row, results=None, finished_step=None):
+        self.builds.claim(row["id"], "run")
+        if finished_step:
+            steps = [
+                dict(step, state="succeeded") if step["id"] == finished_step else step
+                for step in self.builds.get(self.owner, row["id"])["steps"]
+            ]
+            self.builds.update(row["id"], steps=steps)
         self.now += 60
-        self.builds.cancel(self.owner, nothing["id"])
+        self.builds.cancel(self.owner, row["id"])
+        # As reconcile does after the execution is stopped: no per-format results.
         self.builds.finish(
-            nothing["id"],
-            "failed",
-            {"pdf": {"state": "failed"}, "build": {"message": "Cancelled"}},
+            row["id"], "failed", results or {"build": {"message": "Cancelled"}}
         )
-        self.assertEqual(self.counts(nothing), (1, 1))
-        self.assertEqual(self.store.get(nothing["user_quota"])["seconds"], 60)
+        self.assertEqual(self.builds.get(self.owner, row["id"])["state"], "cancelled")
+
+    def test_cancelled_build_with_no_finished_format_is_refunded(self):
+        row = self.submit()
+        self.finish_cancelled(row, results={"pdf": {"state": "failed"}})
+        self.assertEqual(self.counts(row), (0, 0))
+        self.assertEqual(self.store.get(row["user_quota"])["seconds"], 60)
+
+    def test_cancelled_build_counts_when_a_format_step_finished(self):
+        row = self.submit()
+        self.finish_cancelled(row, finished_step="pdf")
+        self.assertEqual(self.counts(row), (1, 1))
+
+    def test_cancelled_build_counts_when_results_show_a_finished_format(self):
+        row = self.submit()
+        self.finish_cancelled(row, results={"pdf": {"state": "succeeded"}})
+        self.assertEqual(self.counts(row), (1, 1))
+
+    def test_finished_compile_step_alone_is_not_a_book(self):
+        row = self.submit()
+        self.finish_cancelled(row, finished_step="compile-print")
+        self.assertEqual(self.counts(row), (0, 0))
 
     def test_sample_counts_are_not_refunded_on_failure(self):
         row = self.submit(kind="pdf")

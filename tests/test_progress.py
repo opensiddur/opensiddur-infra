@@ -163,12 +163,14 @@ class ProgressTests(unittest.TestCase):
 
     def test_cancellation_before_any_format_finishes_refunds_the_book(self):
         row, _ = self.run_worker(cancel=True)
+        self.assertNotIn("SYNTHETIC", json.dumps(row["results"]))
         self.assertEqual(self.store.get(row["user_quota"])["counts"]["full"], 0)
 
     def test_cancellation_after_a_format_finishes_counts_the_book(self):
         row, outputs = self.run_worker(cancel=True, formats=("tex", "pdf"))
         self.assertEqual(row["state"], "cancelled")
-        self.assertEqual(row["results"]["tex"]["state"], "succeeded")
+        steps = {step["id"]: step["state"] for step in row["steps"]}
+        self.assertEqual(steps["tex"], "succeeded")
         self.assertEqual(row["artifacts"], [])
         self.assertEqual(outputs.files, {})
         self.assertEqual(self.store.get(row["user_quota"])["counts"]["full"], 1)
