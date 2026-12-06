@@ -624,7 +624,10 @@ export function App() {
                         "· Expires " +
                           new Date(b.expires * 1000).toLocaleDateString()}
                     </p>
-                    {Object.entries(b.results || {}).map(([f, r]) => (
+                    {Object.entries(b.results || {})
+                      // Settings problems are listed by BuildProblems, below.
+                      .filter(([f, r]) => !(f === "build" && (r as Value).problems?.length))
+                      .map(([f, r]) => (
                       <p key={f}>
                         {f}: {(r as Value).state} {(r as Value).message}
                       </p>

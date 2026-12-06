@@ -8,6 +8,8 @@ from opensiddur_infra.settings_check import (
     describe,
     destinations,
     failure,
+    read_catalog,
+    with_check_step,
 )
 
 CATALOG = {
@@ -124,10 +126,33 @@ class FailureTests(unittest.TestCase):
         self.assertEqual(len(exc.problems), MAX_PROBLEMS)
         self.assertIn(f"found {MAX_PROBLEMS + 5} problems", str(exc))
 
-    def test_an_unreadable_report_still_points_to_the_log(self):
-        exc = failure(Path("/nonexistent/settings-check.json"), CATALOG)
-        self.assertIn("worker.log", str(exc))
-        self.assertEqual(exc.problems, [])
+    def test_no_readable_report_is_not_a_settings_failure(self):
+        self.assertIsNone(failure(Path("/nonexistent/settings-check.json"), CATALOG))
+        self.assertIsNone(failure(self.report([]), CATALOG))
+
+    def test_a_malformed_problem_keeps_what_it_can(self):
+        broken = {"severity": "error", "code": "unresolved-transclusion"}
+        exc = failure(self.report([broken]), CATALOG)
+        self.assertEqual(
+            exc.problems, [{"message": "A problem with the settings.", "fix": None}]
+        )
+        self.assertEqual(exc.count, 1)
+
+
+class CatalogAndStepsTests(unittest.TestCase):
+    def test_an_unreadable_catalog_is_empty(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.json"
+            self.assertEqual(read_catalog(path), {})
+            path.write_text("not json")
+            self.assertEqual(read_catalog(path), {})
+
+    def test_the_check_step_goes_after_prepare(self):
+        steps = [{"id": "prepare"}, {"id": "compile-print"}, {"id": "pdf"}]
+        self.assertEqual(
+            [step["id"] for step in with_check_step(steps)],
+            ["prepare", "check", "compile-print", "pdf"],
+        )
 
 
 class DestinationTests(unittest.TestCase):

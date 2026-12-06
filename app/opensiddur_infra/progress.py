@@ -3,6 +3,8 @@
 import copy
 from pathlib import Path
 
+CHECK_STEP = {"id": "check", "label": "Check settings", "state": "pending"}
+
 
 def build_steps(kind, formats):
     outputs = (
@@ -12,10 +14,10 @@ def build_steps(kind, formats):
             formats, key=lambda value: {"html": 0, "xml": 1, "tex": 2, "pdf": 3}[value]
         )
     )
-    steps = [
-        {"id": "prepare", "label": "Prepare settings", "state": "pending"},
-        {"id": "check", "label": "Check settings", "state": "pending"},
-    ]
+    steps = [{"id": "prepare", "label": "Prepare settings", "state": "pending"}]
+    if kind == "full":
+        # A preview's sources are substituted, so its settings are not checked.
+        steps.append(dict(CHECK_STEP))
     seen = set()
     for output in outputs:
         destination = "electronic" if output == "html" and kind == "full" else "print"

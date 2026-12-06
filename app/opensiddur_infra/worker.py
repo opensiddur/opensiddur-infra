@@ -17,7 +17,13 @@ from .builds import Builds, Rejected
 from .config import Config
 from .fonts import embed_html_fonts
 from .progress import Progress, build_steps, copy_log
-from .settings_check import SettingsCheckFailed, destinations, failure
+from .settings_check import (
+    SettingsCheckFailed,
+    destinations,
+    failure,
+    read_catalog,
+    with_check_step,
+)
 from .storage import Storage
 from .store import FirestoreStore
 
@@ -86,11 +92,12 @@ def execute(identifier, config=None, store=None, storage=None):
         work = Path(temporary)
         out = work / "artifacts"
         out.mkdir()
-        progress = Progress(
-            builds,
-            identifier,
-            row.get("steps") or build_steps(row["type"], row["formats"]),
-        )
+        steps = row.get("steps") or build_steps(row["type"], row["formats"])
+        checked = row["type"] == "full"
+        if checked and not any(step["id"] == "check" for step in steps):
+            # Queued before builds were checked: its stored plan has no check step.
+            steps = with_check_step(steps)
+        progress = Progress(builds, identifier, steps)
         progress.set("prepare", "running")
         checkpoint_artifacts = []
         last_checkpoint = time.monotonic()
@@ -259,15 +266,14 @@ def execute(identifier, config=None, store=None, storage=None):
                                 pass
                         if step == "check" and process.returncode == 2:
                             # Errors found: every one is in the log, the first few on the
-                            # build, in words the builder's user can act on.
-                            raise failure(
+                            # build, in words the builder's user can act on. An exit 2
+                            # with no report is a usage error, the check itself broken.
+                            found = failure(
                                 work / "settings-check.json",
-                                json.loads(
-                                    (Path(config.bundle) / "catalog.json").read_text()
-                                )
-                                if (Path(config.bundle) / "catalog.json").exists()
-                                else {},
+                                read_catalog(Path(config.bundle) / "catalog.json"),
                             )
+                            if found is not None:
+                                raise found
                         if process.returncode:
                             if os.getenv("SAMPLE_DIAGNOSTICS") == "true" and row[
                                 "settings"
@@ -294,20 +300,24 @@ def execute(identifier, config=None, store=None, storage=None):
                             process.wait()
 
             try:
-                run(
-                    "opensiddur.exporter.check_book",
-                    [
-                        settings_file,
-                        "--json",
-                        work / "settings-check.json",
-                        *(
-                            argument
-                            for destination in destinations(row["type"], row["formats"])
-                            for argument in ("--destination", destination)
-                        ),
-                    ],
-                    "Checking settings",
-                )
+                # A preview's sources are substituted, so its settings are not checked.
+                if checked:
+                    run(
+                        "opensiddur.exporter.check_book",
+                        [
+                            settings_file,
+                            "--json",
+                            work / "settings-check.json",
+                            *(
+                                argument
+                                for destination in destinations(
+                                    row["type"], row["formats"]
+                                )
+                                for argument in ("--destination", destination)
+                            ),
+                        ],
+                        "Checking settings",
+                    )
             except RuntimeError:
                 # The check itself broke. The compile is the final judge of the settings,
                 # and a fault in the check must not stop a build that would succeed.
@@ -488,7 +498,7 @@ def execute(identifier, config=None, store=None, storage=None):
                         if isinstance(exc, (Stopped, SettingsCheckFailed))
                         else "Build failed. Download the build logs for details.",
                         **(
-                            {"problems": exc.problems}
+                            {"problems": exc.problems, "problem_count": exc.count}
                             if isinstance(exc, SettingsCheckFailed)
                             else {}
                         ),

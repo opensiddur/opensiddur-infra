@@ -79,7 +79,7 @@ class ProgressTests(unittest.TestCase):
         )
         self.assertEqual(
             [step["id"] for step in build_steps("html", ["html"])],
-            ["prepare", "check", "compile-print", "html", "package", "upload"],
+            ["prepare", "compile-print", "html", "package", "upload"],
         )
 
     def test_logs_are_bounded_and_keep_the_beginning_and_error_tail(self):
@@ -93,11 +93,14 @@ class ProgressTests(unittest.TestCase):
             self.assertTrue(data.endswith(b"ERROR END"))
             self.assertIn(b"Log truncated", data)
 
-    def run_worker(self, cancel=False, check="clean", catalog=None):
+    def run_worker(
+        self, cancel=False, check="clean", catalog=None, old_steps=False, kind="full"
+    ):
         """Run a full PDF build against fake subprocesses.
 
         ``check`` is what the settings check does: "clean" (exit 0), "errors" (exit 2,
-        writing SYNTHETIC_PROBLEMS) or "broken" (exit 1).
+        writing SYNTHETIC_PROBLEMS), "usage" (exit 2, no report) or "broken" (exit 1).
+        ``old_steps`` stores the step plan of a build queued before the check existed.
         """
         modules = []
         store, outputs = MemoryStore(), Outputs()
@@ -116,8 +119,13 @@ class ProgressTests(unittest.TestCase):
         )
         builds = Builds(store, "test")
         row = builds.submit(
-            "owner", {"book": {"project": "synthetic"}}, ["pdf"], "full", "test"
+            "owner", {"book": {"project": "synthetic"}}, ["pdf"], kind, "test"
         )
+        if old_steps:
+            builds.update(
+                row["id"],
+                steps=[step for step in row["steps"] if step["id"] != "check"],
+            )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "database").mkdir()
@@ -138,7 +146,12 @@ class ProgressTests(unittest.TestCase):
                     modules.append(module)
                     self.first = True
                     if module == "opensiddur.exporter.check_book":
-                        self.returncode = {"clean": 0, "errors": 2, "broken": 1}[check]
+                        self.returncode = {
+                            "clean": 0,
+                            "errors": 2,
+                            "usage": 2,
+                            "broken": 1,
+                        }[check]
                         kwargs["stdout"].write(b"SYNTHETIC CHECK REPORT\n")
                         kwargs["stdout"].flush()
                         if check == "errors":
@@ -251,6 +264,24 @@ class ProgressTests(unittest.TestCase):
             if item["name"] == "worker.log"
         )
         self.assertIn(b"The settings check could not run", log)
+
+    def test_a_build_queued_before_the_check_existed_is_checked(self):
+        row, _ = self.run_worker(old_steps=True)
+        ids = [step["id"] for step in row["steps"]]
+        self.assertEqual(ids[:3], ["prepare", "check", "compile-print"])
+        self.assertEqual(row["steps"][1]["state"], "succeeded")
+
+    def test_an_exit_2_without_a_report_is_the_check_broken_not_the_settings(self):
+        row, _ = self.run_worker(check="usage")
+        steps = {step["id"]: step["state"] for step in row["steps"]}
+        self.assertEqual(steps["check"], "skipped")
+        self.assertEqual(steps["compile-print"], "succeeded")
+
+    def test_previews_are_not_checked(self):
+        catalog = {"projects": [{"id": "synthetic", "language": "he"}]}
+        row, _ = self.run_worker(kind="pdf", check="errors", catalog=catalog)
+        self.assertNotIn("check", [step["id"] for step in row["steps"]])
+        self.assertNotIn("opensiddur.exporter.check_book", self.modules)
 
     def test_cancellation_does_not_publish_logs_or_artifacts(self):
         row, outputs = self.run_worker(cancel=True)

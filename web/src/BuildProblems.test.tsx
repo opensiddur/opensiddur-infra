@@ -14,6 +14,14 @@ it("lists each settings problem with its fix", () => {
   expect(screen.getByText("Fix: Add “Synthetic Book” (en) to Text priorities on the Sources tab.")).toBeTruthy();
   expect(screen.getAllByText(/^Fix:/).length).toBe(1);
   expect(screen.getByText(/worker\.log/)).toBeTruthy();
+  expect(screen.getByText(/found 2 problems/)).toBeTruthy();
+});
+it("says when only the first problems are shown", () => {
+  render(<BuildProblems build={{ results: { build: { state: "failed", problem_count: 25, problems: [
+    { message: "one", fix: null },
+  ] } } }} />);
+  expect(screen.getByText(/found 25 problems/)).toBeTruthy();
+  expect(screen.getByText(/The first 1 are shown/)).toBeTruthy();
 });
 it("renders nothing for a build without settings problems", () => {
   const { container } = render(<BuildProblems build={{ results: { pdf: { state: "failed", message: "x" } } }} />);

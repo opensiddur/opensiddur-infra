@@ -9,6 +9,8 @@ is.
 import json
 from pathlib import Path
 
+from .progress import CHECK_STEP
+
 #: Problems kept on the build record; the log has them all.
 MAX_PROBLEMS = 20
 
@@ -16,9 +18,27 @@ MAX_PROBLEMS = 20
 class SettingsCheckFailed(Exception):
     """The settings check found errors; the build stops before compiling."""
 
-    def __init__(self, message, problems):
+    def __init__(self, message, problems, count):
         super().__init__(message)
         self.problems = problems
+        self.count = count
+
+
+def with_check_step(steps):
+    """A stored step plan from before builds were checked, with the check after prepare."""
+    position = next(
+        (i + 1 for i, step in enumerate(steps) if step["id"] == "prepare"), 0
+    )
+    return [*steps[:position], dict(CHECK_STEP), *steps[position:]]
+
+
+def read_catalog(path):
+    """The bundle's catalog, or nothing: titles only make the message friendlier."""
+    try:
+        catalog = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
+    return catalog if isinstance(catalog, dict) else {}
 
 
 def destinations(kind, formats):
@@ -77,19 +97,29 @@ def describe(problem, catalog):
     return {"message": message, "fix": fix}
 
 
+def _describe_safely(problem, catalog):
+    try:
+        return describe(problem, catalog)
+    except (KeyError, TypeError, AttributeError, IndexError):
+        message = problem.get("message") if isinstance(problem, dict) else None
+        return {"message": str(message or "A problem with the settings."), "fix": None}
+
+
 def failure(report, catalog):
-    """The SettingsCheckFailed for a check that found errors, from its JSON report."""
+    """The SettingsCheckFailed for a check that found errors, from its JSON report.
+
+    None if there is no readable report of errors: then it was not the settings that the
+    check failed on.
+    """
     try:
         problems = json.loads(Path(report).read_text())["problems"]
-    except (OSError, ValueError, KeyError, TypeError):
-        problems = []
-    errors = [p for p in problems if p.get("severity") == "error"]
-    described = [describe(p, catalog) for p in errors]
+        errors = [p for p in problems if p.get("severity") == "error"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if not errors:
+        return None
+    described = [_describe_safely(p, catalog) for p in errors]
     count = len(errors)
-    if not described:
-        return SettingsCheckFailed(
-            "The settings check found a problem. Download worker.log for details.", []
-        )
     first = described[0]
     parts = [first["message"]]
     if first.get("fix"):
@@ -100,4 +130,4 @@ def failure(report, catalog):
         f"The settings check found {count} problem{'s' if count != 1 else ''}; "
         f"{'all are' if count != 1 else 'it is'} listed in worker.log."
     )
-    return SettingsCheckFailed(" ".join(parts), described[:MAX_PROBLEMS])
+    return SettingsCheckFailed(" ".join(parts), described[:MAX_PROBLEMS], count)
