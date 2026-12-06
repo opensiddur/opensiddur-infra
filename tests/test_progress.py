@@ -94,7 +94,13 @@ class ProgressTests(unittest.TestCase):
             self.assertIn(b"Log truncated", data)
 
     def run_worker(
-        self, cancel=False, check="clean", catalog=None, old_steps=False, kind="full"
+        self,
+        cancel=False,
+        check="clean",
+        catalog=None,
+        old_steps=False,
+        kind="full",
+        formats=("pdf",),
     ):
         """Run a full PDF build against fake subprocesses.
 
@@ -104,6 +110,7 @@ class ProgressTests(unittest.TestCase):
         """
         modules = []
         store, outputs = MemoryStore(), Outputs()
+        self.store = store
         store.atomic(
             ["account:owner"],
             lambda rows: rows.update(
@@ -119,7 +126,7 @@ class ProgressTests(unittest.TestCase):
         )
         builds = Builds(store, "test")
         row = builds.submit(
-            "owner", {"book": {"project": "synthetic"}}, ["pdf"], kind, "test"
+            "owner", {"book": {"project": "synthetic"}}, list(formats), kind, "test"
         )
         if old_steps:
             builds.update(
@@ -251,6 +258,8 @@ class ProgressTests(unittest.TestCase):
             if item["name"].endswith(".log")
         }
         self.assertIn(b"=== Checking settings ===", logs["worker.log"])
+        # No book was produced: the daily count is given back (#59).
+        self.assertEqual(self.store.get(row["user_quota"])["counts"]["full"], 0)
         self.assertIn(b"SYNTHETIC CHECK REPORT", logs["worker.log"])
 
     def test_a_broken_settings_check_does_not_stop_the_build(self):
@@ -288,6 +297,20 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(row["state"], "cancelled")
         self.assertEqual(row["artifacts"], [])
         self.assertEqual(outputs.files, {})
+
+    def test_cancellation_before_any_format_finishes_refunds_the_book(self):
+        row, _ = self.run_worker(cancel=True)
+        self.assertNotIn("SYNTHETIC", json.dumps(row["results"]))
+        self.assertEqual(self.store.get(row["user_quota"])["counts"]["full"], 0)
+
+    def test_cancellation_after_a_format_finishes_counts_the_book(self):
+        row, outputs = self.run_worker(cancel=True, formats=("tex", "pdf"))
+        self.assertEqual(row["state"], "cancelled")
+        steps = {step["id"]: step["state"] for step in row["steps"]}
+        self.assertEqual(steps["tex"], "succeeded")
+        self.assertEqual(row["artifacts"], [])
+        self.assertEqual(outputs.files, {})
+        self.assertEqual(self.store.get(row["user_quota"])["counts"]["full"], 1)
 
     def test_crash_finalization_keeps_only_checkpointed_private_logs(self):
         store = MemoryStore()
