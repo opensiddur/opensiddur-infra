@@ -58,8 +58,9 @@ export function Allowance({ allowances }: { allowances?: Value }) {
       of compilation time.
       <span className="hint">
         {" "}
-        Time for books in progress is already deducted. Your allowance renews
-        each day.
+        Time for books in progress is already deducted. Books that fail, or
+        are cancelled before any format finishes, use time but don't count
+        toward your daily books. Your allowance renews each day.
       </span>
     </p>
   ) : (
