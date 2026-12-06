@@ -21,6 +21,16 @@ class Rejected(Exception):
         self.status = status
 
 
+def produced_book(results):
+    """Whether any requested format finished; ``build`` holds the overall message."""
+    return any(
+        name != "build"
+        and isinstance(result, dict)
+        and result.get("state") == "succeeded"
+        for name, result in (results or {}).items()
+    )
+
+
 class Builds:
     def __init__(self, store, release, clock=time.time):
         self.store, self.release, self.clock = store, release, clock
@@ -228,12 +238,21 @@ class Builds:
                 if row.get("started")
                 else 0
             )
+            final = "cancelled" if row["cancel"] else state
             refund = row["seconds"] - elapsed
+            # A book that was never produced is charged its runtime but not a book.
+            refund_count = row["type"] == "full" and (
+                final == "failed"
+                or (final == "cancelled" and not produced_book(results))
+            )
             for quota_key in (row["user_quota"], row["global_quota"]):
-                if values[quota_key]:
-                    values[quota_key]["seconds"] = max(
-                        0, values[quota_key]["seconds"] - refund
-                    )
+                quota = values[quota_key]
+                if quota:
+                    quota["seconds"] = max(0, quota["seconds"] - refund)
+                    if refund_count:
+                        quota["counts"]["full"] = max(
+                            0, quota["counts"].get("full", 0) - 1
+                        )
             if (
                 values[account_key]
                 and values[account_key].get(f"active_{row['group']}") == identifier
@@ -249,7 +268,7 @@ class Builds:
                 elif step["state"] == "pending":
                     step["state"] = "skipped"
             row.update(
-                state="cancelled" if row["cancel"] else state,
+                state=final,
                 stage="finished",
                 finished=now,
                 expires=now + (30 * 86400 if row["type"] == "full" else 86400),

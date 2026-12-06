@@ -279,6 +279,10 @@ Current defaults are defined in [builds.py](../app/opensiddur_infra/builds.py):
 | HTML sample | 300 | 30 seconds | Shared sample budget: 20 minutes/account; 1 hour/site |
 | PDF sample | 10 | 5 minutes | Shares the same sample budget as HTML |
 
+A full build that fails, or is cancelled before any format finishes, is charged
+the runtime it used but does not count toward the daily book limit. A build that
+produced at least one format (including a partial build) counts.
+
 Days follow the quota ledger’s UTC date. Each account can have one outstanding
 full build and one outstanding sample. Worker claims allow two simultaneous
 full builds and, independently, two samples across the site. Admission and queue

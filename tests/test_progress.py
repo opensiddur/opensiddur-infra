@@ -65,8 +65,9 @@ class ProgressTests(unittest.TestCase):
             self.assertTrue(data.endswith(b"ERROR END"))
             self.assertIn(b"Log truncated", data)
 
-    def run_worker(self, cancel=False):
+    def run_worker(self, cancel=False, formats=("pdf",)):
         store, outputs = MemoryStore(), Outputs()
+        self.store = store
         store.atomic(
             ["account:owner"],
             lambda rows: rows.update(
@@ -82,7 +83,7 @@ class ProgressTests(unittest.TestCase):
         )
         builds = Builds(store, "test")
         row = builds.submit(
-            "owner", {"book": {"project": "synthetic"}}, ["pdf"], "full", "test"
+            "owner", {"book": {"project": "synthetic"}}, list(formats), "full", "test"
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -159,6 +160,18 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(row["state"], "cancelled")
         self.assertEqual(row["artifacts"], [])
         self.assertEqual(outputs.files, {})
+
+    def test_cancellation_before_any_format_finishes_refunds_the_book(self):
+        row, _ = self.run_worker(cancel=True)
+        self.assertEqual(self.store.get(row["user_quota"])["counts"]["full"], 0)
+
+    def test_cancellation_after_a_format_finishes_counts_the_book(self):
+        row, outputs = self.run_worker(cancel=True, formats=("tex", "pdf"))
+        self.assertEqual(row["state"], "cancelled")
+        self.assertEqual(row["results"]["tex"]["state"], "succeeded")
+        self.assertEqual(row["artifacts"], [])
+        self.assertEqual(outputs.files, {})
+        self.assertEqual(self.store.get(row["user_quota"])["counts"]["full"], 1)
 
     def test_crash_finalization_keeps_only_checkpointed_private_logs(self):
         store = MemoryStore()

@@ -445,12 +445,14 @@ def execute(identifier, config=None, store=None, storage=None):
                 identifier,
                 "failed",
                 {
+                    # Formats that finished tell a cancellation whether a book was made.
+                    **results,
                     "build": {
                         "state": "failed",
                         "message": str(exc)
                         if isinstance(exc, Stopped)
                         else "Build failed. Download the build logs for details.",
-                    }
+                    },
                 },
                 checkpoint_artifacts,
             )

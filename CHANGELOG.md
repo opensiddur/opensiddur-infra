@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A book build that fails, or is cancelled before any format finishes, no longer counts
+  toward the daily limit of 5 books. It is still charged the compilation time it used.
 - "Preview your settings" follows the scroll only beside the settings; it no longer
   floats over "Create your book".
 - Development follows the `main` branches of infra, opensiddur-processor and

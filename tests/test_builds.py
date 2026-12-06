@@ -86,6 +86,59 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(self.store.get(row["user_quota"])["seconds"], 90)
         next_build = self.submit(key="second")
         self.assertEqual(next_build["seconds"], 10800 - 90)
+        self.assertEqual(self.store.get(row["user_quota"])["counts"]["full"], 2)
+
+    def counts(self, row):
+        return (
+            self.store.get(row["user_quota"])["counts"]["full"],
+            self.store.get(row["global_quota"])["counts"]["full"],
+        )
+
+    def test_failed_build_refunds_count_but_charges_time(self):
+        row = self.submit()
+        self.builds.claim(row["id"], "run")
+        self.now += 90
+        self.builds.finish(row["id"], "failed", {"build": {"state": "failed"}})
+        self.assertEqual(self.counts(row), (0, 0))
+        self.assertEqual(self.store.get(row["user_quota"])["seconds"], 90)
+        self.assertEqual(self.store.get(row["global_quota"])["seconds"], 90)
+        for i in range(5):
+            self.builds.finish(self.submit(key=str(i))["id"], "succeeded")
+        with self.assertRaises(Rejected):
+            self.submit(key="sixth")
+
+    def test_queued_failure_refunds_count_and_time(self):
+        row = self.submit()
+        self.builds.finish(row["id"], "failed", {"build": {"message": "deadline"}})
+        self.assertEqual(self.counts(row), (0, 0))
+        self.assertEqual(self.store.get(row["user_quota"])["seconds"], 0)
+
+    def test_cancelled_build_counts_only_if_a_book_was_produced(self):
+        produced = self.submit(key="produced")
+        self.builds.claim(produced["id"], "run")
+        self.builds.cancel(self.owner, produced["id"])
+        self.builds.finish(
+            produced["id"],
+            "failed",
+            {"html": {"state": "succeeded"}, "build": {"message": "Cancelled"}},
+        )
+        self.assertEqual(self.counts(produced), (1, 1))
+        nothing = self.submit(key="nothing")
+        self.builds.claim(nothing["id"], "run")
+        self.now += 60
+        self.builds.cancel(self.owner, nothing["id"])
+        self.builds.finish(
+            nothing["id"],
+            "failed",
+            {"pdf": {"state": "failed"}, "build": {"message": "Cancelled"}},
+        )
+        self.assertEqual(self.counts(nothing), (1, 1))
+        self.assertEqual(self.store.get(nothing["user_quota"])["seconds"], 60)
+
+    def test_sample_counts_are_not_refunded_on_failure(self):
+        row = self.submit(kind="pdf")
+        self.builds.finish(row["id"], "failed")
+        self.assertEqual(self.store.get(row["user_quota"])["counts"]["pdf"], 1)
 
     def test_owner_check_and_revocable_sharing(self):
         row = self.submit()
@@ -118,10 +171,16 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(done["state"], "cancelled")
         self.assertEqual(done["artifacts"], [])
 
-    def test_daily_build_count_is_not_refunded_after_admission(self):
+    def test_daily_build_count_is_refunded_when_cancelled_before_starting(self):
         for i in range(5):
             row = self.submit(key=str(i))
             self.builds.cancel(self.owner, row["id"])
+        self.assertEqual(self.counts(row), (0, 0))
+        self.assertIsNotNone(self.submit(key="sixth"))
+
+    def test_daily_build_count_is_not_refunded_after_success(self):
+        for i in range(5):
+            self.builds.finish(self.submit(key=str(i))["id"], "succeeded")
         with self.assertRaises(Rejected):
             self.submit(key="sixth")
 
@@ -131,6 +190,7 @@ class BuildTests(unittest.TestCase):
         self.now += 86400
         self.builds.finish(row["id"], "failed")
         self.assertEqual(self.store.get(row["user_quota"])["seconds"], 10800)
+        self.assertEqual(self.store.get(row["user_quota"])["counts"]["full"], 0)
         self.assertIsNotNone(self.submit(key="next-day"))
 
     def test_without_consent_admission_is_rejected(self):
