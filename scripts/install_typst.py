@@ -1,9 +1,9 @@
 """Install the Typst command-line tool for the processor's Typst PDF engine.
 
 The processor names the Typst version its engine is written for
-(``opensiddur/exporter/typst/typst-version.txt``); ``typst.lock.json`` here holds the checksum
-of that release's archive. A processor without the engine installs nothing. A processor that
-asks for a version the lock does not list fails the image build: update ``typst.lock.json``.
+(``opensiddur/exporter/typst/typst-version.txt``), and that is the version installed: nothing
+about Typst is pinned here. The archive is checked against the SHA-256 digest GitHub publishes
+for the release asset. A processor without the engine installs nothing.
 
 The binary goes to /usr/local/bin, image-owned; the release's LICENSE, NOTICE and README go to
 /usr/share/doc/opensiddur-typst for the software notices.
@@ -12,6 +12,7 @@ The binary goes to /usr/local/bin, image-owned; the release's LICENSE, NOTICE an
 import hashlib
 import io
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -21,6 +22,8 @@ import urllib.request
 from pathlib import Path
 
 VERSION_FILE = Path("opensiddur/exporter/typst/typst-version.txt")
+SOURCE = "https://github.com/typst/typst"
+RELEASE_API = "https://api.github.com/repos/typst/typst/releases/tags/v{version}"
 DOCUMENTS = ("LICENSE", "NOTICE", "README.md")
 
 
@@ -40,20 +43,30 @@ def archive_name(machine=None):
     return arch, f"typst-{arch}-unknown-linux-musl"
 
 
-def checked_digest(lock, version, arch):
-    """The archive's pinned SHA-256, refusing a version or architecture the lock lacks."""
-    if lock["version"] != version:
-        raise RuntimeError(
-            f"The processor's Typst engine wants Typst {version}; typst.lock.json pins "
-            f"{lock['version']}. Update typst.lock.json (version and sha256)."
-        )
-    digest = lock["sha256"].get(arch)
-    if not digest:
-        raise RuntimeError(f"typst.lock.json has no checksum for {arch}")
-    return digest
+def published_digest(release, asset):
+    """The SHA-256 GitHub publishes for a release asset (its ``digest``, ``sha256:<hex>``)."""
+    for item in release.get("assets", []):
+        if item.get("name") == asset:
+            digest = item.get("digest") or ""
+            algorithm, _, value = digest.partition(":")
+            if algorithm != "sha256" or len(value) != 64:
+                raise RuntimeError(f"GitHub publishes no SHA-256 digest for {asset}")
+            return value.lower()
+    raise RuntimeError(f"Typst release {release.get('tag_name')} has no asset {asset}")
 
 
-def install(data, digest, name, binary_dir, documentation, lock):
+def fetch(url, accept=None):
+    request = urllib.request.Request(url)
+    if accept:
+        request.add_header("Accept", accept)
+    # Optional: an authenticated request is not held to the anonymous API rate limit.
+    if url.startswith("https://api.github.com/") and os.environ.get("GITHUB_TOKEN"):
+        request.add_header("Authorization", "Bearer " + os.environ["GITHUB_TOKEN"])
+    with urllib.request.urlopen(request, timeout=300) as response:
+        return response.read()
+
+
+def install(data, digest, name, binary_dir, documentation, version):
     """Verify the archive, then install its binary and licence documents."""
     actual = hashlib.sha256(data).hexdigest()
     if actual != digest:
@@ -78,8 +91,8 @@ def install(data, digest, name, binary_dir, documentation, lock):
     (documentation / "manifest.json").write_text(
         json.dumps(
             {
-                "version": lock["version"],
-                "source": lock["source"],
+                "version": version,
+                "source": SOURCE,
                 "archive": name + ".tar.xz",
                 "sha256": digest,
             },
@@ -89,24 +102,24 @@ def install(data, digest, name, binary_dir, documentation, lock):
     return target
 
 
-def main(processor, lock_path=Path("typst.lock.json")):
+def main(processor):
     version = wanted_version(processor)
     if version is None:
         print("The processor has no Typst engine; Typst not installed", flush=True)
         return
-    lock = json.loads(Path(lock_path).read_text())
-    arch, name = archive_name()
-    digest = checked_digest(lock, version, arch)
-    url = f"{lock['source']}/releases/download/v{version}/{name}.tar.xz"
-    with urllib.request.urlopen(url, timeout=300) as response:
-        data = response.read()
+    _, name = archive_name()
+    release = json.loads(
+        fetch(RELEASE_API.format(version=version), accept="application/vnd.github+json")
+    )
+    digest = published_digest(release, name + ".tar.xz")
+    data = fetch(f"{SOURCE}/releases/download/v{version}/{name}.tar.xz")
     binary = install(
         data,
         digest,
         name,
         Path("/usr/local/bin"),
         Path("/usr/share/doc/opensiddur-typst"),
-        lock,
+        version,
     )
     reported = subprocess.check_output([str(binary), "--version"], text=True)
     if version not in reported:

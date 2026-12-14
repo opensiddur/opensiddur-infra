@@ -16,11 +16,6 @@ install_typst = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(install_typst)
 
 NAME = "typst-x86_64-unknown-linux-musl"
-LOCK = {
-    "version": "0.15.1",
-    "source": "https://github.com/typst/typst",
-    "sha256": {"x86_64": "0" * 64},
-}
 
 
 def archive(files):
@@ -48,14 +43,28 @@ class InstallTypstTests(unittest.TestCase):
         version.write_text("0.15.1\n")
         self.assertEqual(install_typst.wanted_version(processor), "0.15.1")
 
-    def test_a_version_the_lock_does_not_pin_is_refused(self):
-        with self.assertRaisesRegex(RuntimeError, "Update typst.lock.json"):
-            install_typst.checked_digest(LOCK, "0.16.0", "x86_64")
-        with self.assertRaisesRegex(RuntimeError, "no checksum for aarch64"):
-            install_typst.checked_digest(LOCK, "0.15.1", "aarch64")
+    def test_the_digest_is_the_one_github_publishes_for_the_asset(self):
+        release = {
+            "tag_name": "v0.15.1",
+            "assets": [
+                {
+                    "name": "typst-aarch64-unknown-linux-musl.tar.xz",
+                    "digest": "sha256:" + "1" * 64,
+                },
+                {"name": NAME + ".tar.xz", "digest": "sha256:" + "AB" * 32},
+            ],
+        }
         self.assertEqual(
-            install_typst.checked_digest(LOCK, "0.15.1", "x86_64"), "0" * 64
+            install_typst.published_digest(release, NAME + ".tar.xz"), "ab" * 32
         )
+        with self.assertRaisesRegex(RuntimeError, "has no asset"):
+            install_typst.published_digest(release, "typst-riscv64.tar.xz")
+
+    def test_an_asset_without_a_sha256_digest_is_refused(self):
+        for digest in (None, "", "sha1:" + "0" * 40, "sha256:short"):
+            release = {"assets": [{"name": NAME + ".tar.xz", "digest": digest}]}
+            with self.assertRaisesRegex(RuntimeError, "no SHA-256 digest"):
+                install_typst.published_digest(release, NAME + ".tar.xz")
 
     def test_architectures(self):
         self.assertEqual(install_typst.archive_name("x86_64"), ("x86_64", NAME))
@@ -74,7 +83,7 @@ class InstallTypstTests(unittest.TestCase):
         )
         digest = hashlib.sha256(data).hexdigest()
         binary = install_typst.install(
-            data, digest, NAME, self.root / "bin", self.root / "doc", LOCK
+            data, digest, NAME, self.root / "bin", self.root / "doc", "0.15.1"
         )
         self.assertEqual(binary.read_bytes(), b"#!binary")
         self.assertEqual(binary.stat().st_mode & 0o777, 0o755)
@@ -87,14 +96,12 @@ class InstallTypstTests(unittest.TestCase):
         data = archive({"typst": b"#!binary"})
         with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
             install_typst.install(
-                data, "0" * 64, NAME, self.root / "bin", self.root / "doc", LOCK
+                data, "0" * 64, NAME, self.root / "bin", self.root / "doc", "0.15.1"
             )
         self.assertFalse((self.root / "bin/typst").exists())
 
-    def test_the_lock_is_well_formed(self):
-        lock = json.loads((scripts.parent / "typst.lock.json").read_text())
-        self.assertRegex(lock["version"], r"^\d+\.\d+\.\d+$")
-        self.assertRegex(lock["sha256"]["x86_64"], r"^[0-9a-f]{64}$")
+    def test_main_installs_nothing_for_a_processor_without_the_engine(self):
+        install_typst.main(self.root / "processor")
 
 
 if __name__ == "__main__":

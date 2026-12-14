@@ -225,8 +225,9 @@ and pagination; visual PDF checks are therefore part of rendering verification.
 
 The processor can also set the PDF with Typst, when a book's settings choose
 `print.engine: typst` (LuaLaTeX remains the default). The worker image carries the
-Typst release the processor's engine names, its checksum pinned in
-`typst.lock.json` (`scripts/install_typst.py`). Typst reads only files below the
+Typst release the processor's engine names, checked against the SHA-256 digest
+GitHub publishes for the release archive (`scripts/install_typst.py`); nothing
+about Typst is pinned here. Typst reads only files below the
 build's working directory and has no shell; it finds the installed fonts itself,
 not through fontconfig, so the image check confirms that it knows every offered
 family by the same name. A Typst build asks for no TeX and needs no TeX font
