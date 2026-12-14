@@ -167,6 +167,8 @@ const fieldHelp: Record<string, string> = {
   back_notice: "Choose the notice shown at the end of the book.",
   electronic: "Set the behavior of the reflowable HTML book.",
   print: "Set the option used for printed output.",
+  engine: "Choose the typesetter that makes the PDF. LuaLaTeX is the default. Typst is an alternative engine that honours the same typography settings, though its pages do not match LuaLaTeX's page for page.",
+  window: "Typst sets a long book in runs of this many blocks and joins them. 0 sets the whole book in one run, which needs more memory.",
   logo: "Choose the logo shown with the publication notice.",
   position: "Choose where the notice appears in the book.",
   text: "Enter the text that appears in this part of the book.",
@@ -261,7 +263,7 @@ function SchemaFieldInner({
     </button>
   );
   const fontFamilyGroup = path.length === 3 && path[0] === "typography" && path[1] === "fonts";
-  const printOnly = path[0] === "typography" && (
+  const printOnly = path[0] === "print" || path[0] === "typography" && (
     ["page_header", "page_footer", "line_numbers", "bookmarks", "headings", "instructions"].includes(path[1]) ||
     (path[1] === "page" && path.length > 2 && path[2] !== "base_font_size") ||
     (path[1] === "styles" && path[2] === "line_number") ||

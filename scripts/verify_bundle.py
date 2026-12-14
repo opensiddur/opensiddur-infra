@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import uuid
@@ -237,6 +238,85 @@ Policy check.
     )
     assert result.returncode == 0, result.stdout.decode(errors="replace")[-4000:]
     assert (work / "private-output.txt").read_text() == "ok"
+
+
+# The processor's Typst engine (print.engine: typst), when the deployed processor has one.
+typst_engine = "print" in schema["properties"]
+if typst_engine:
+    typst = shutil.which("typst")
+    assert typst, "The processor has a Typst engine, but typst is not installed"
+    assert shutil.which("pdftotext"), "The Typst engine needs pdftotext"
+    wanted = (
+        (processor / "opensiddur/exporter/typst/typst-version.txt").read_text().strip()
+    )
+    assert wanted in subprocess.check_output([typst, "--version"], text=True), (
+        "Installed Typst is not the version the processor's engine is written for"
+    )
+    typst_manifest = json.loads(
+        Path("/usr/share/doc/opensiddur-typst/manifest.json").read_text()
+    )
+    assert typst_manifest["version"] == wanted, typst_manifest
+    notices = json.loads((bundle / "notices.json").read_text())
+    assert any(c["name"] == "Typst" for c in notices["components"]), (
+        "Typst missing from the software notices"
+    )
+    # Typst finds fonts itself, not through fontconfig: every family the builder offers must
+    # be one Typst knows by the same name.
+    typst_families = set(
+        subprocess.check_output([typst, "fonts"], text=True).splitlines()
+    )
+    unknown = sorted(set(font_catalog["installed"]) - typst_families)
+    assert not unknown, f"Typst does not find these installed families: {unknown}"
+
+    # Typst reads only below --root, and has no shell: nothing outside the build.
+    with (
+        tempfile.TemporaryDirectory(prefix="typst-policy-") as directory,
+        tempfile.TemporaryDirectory(prefix="other-build-") as other,
+    ):
+        work = Path(directory)
+        secret = Path(other) / "private.txt"
+        secret.write_text("another build's private data")
+        relative = f"../{Path(other).name}/private.txt"
+        for target in ("/etc/passwd", str(secret), relative):
+            (work / "policy.typ").write_text(f'#read("{target}")\n')
+            result = subprocess.run(
+                [typst, "compile", "--root", str(work), "policy.typ"],
+                cwd=work,
+                capture_output=True,
+                check=False,
+            )
+            assert result.returncode != 0, f"Typst read {target} outside its root"
+            assert not (work / "policy.pdf").exists()
+
+    typst_outputs = Outputs()
+    typst_row = builds.submit(
+        owner,
+        settings | {"print": {"engine": "typst"}},
+        ["pdf", "tex"],
+        "full",
+        "typst-smoke",
+    )
+    execute(typst_row["id"], config, store, typst_outputs)
+    typst_finished = builds.get(owner, typst_row["id"])
+    assert typst_finished["state"] == "succeeded", typst_finished["results"]
+    assert all(step["state"] == "succeeded" for step in typst_finished["steps"]), (
+        typst_finished["steps"]
+    )
+    typst_pdf = typst_outputs.files["book.pdf"]
+    assert typst_pdf.startswith(b"%PDF")
+    typst_step = next(s for s in typst_finished["steps"] if s["id"] == "pdf")
+    assert typst_step.get("phase") == "typst" and typst_step["pass_number"] >= 1, (
+        typst_step
+    )
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as pdf_file:
+        pdf_file.write(typst_pdf)
+        pdf_file.flush()
+        text = subprocess.check_output(["pdftotext", pdf_file.name, "-"], text=True)
+    assert "body" in text, "Typst PDF lacks the preview's text"
+    # The TeX output is still the LuaLaTeX source, whatever engine set the PDF.
+    assert b"\\documentclass" in typst_outputs.files["book.tex"]
+
 print(
     "Actual unprivileged worker: catalog/preset validation, private SQLite, PDF, HTML, TeX, XML, ZIP and publication all passed"
+    + ("; Typst engine passed" if typst_engine else "")
 )

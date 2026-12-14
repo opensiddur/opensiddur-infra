@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- With an opensiddur-processor that has the Typst engine, the Builder can set a book's PDF
+  with Typst instead of LuaLaTeX: `print.engine` on the Typography tab, with
+  `print.typst.window`. LuaLaTeX stays the default. The worker image installs the Typst
+  version the processor names (checked against the SHA-256 digest GitHub publishes for it) and
+  poppler-utils; build progress counts Typst runs; Typst and the fonts it embeds are in the software notices. The
+  image check confirms Typst finds every installed font family, cannot read outside a build,
+  and makes the preview book's PDF. The TeX output is the LuaLaTeX source whichever engine
+  sets the PDF.
+
 - A book build that fails, or is cancelled before any format finishes, no longer counts
   toward the daily limit of 5 books. It is still charged the compilation time it used.
 - "Preview your settings" follows the scroll only beside the settings; it no longer

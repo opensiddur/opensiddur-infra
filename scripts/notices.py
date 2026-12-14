@@ -31,6 +31,39 @@ def system_distribution(os_release=Path("/etc/os-release")):
     return DISTRIBUTIONS.get(fields.get("ID", "").strip("\"'"), DISTRIBUTIONS["debian"])
 
 
+#: Typst carries fallback fonts in its binary; a book may use one where no installed font has a
+#: glyph. Their licences are not in Typst's own LICENSE or NOTICE.
+TYPST_EMBEDDED_FONTS = """Fonts embedded in the Typst binary, used only as fallbacks:
+* Libertinus Serif, SIL Open Font License 1.1, https://github.com/alerque/libertinus
+* New Computer Modern and New Computer Modern Math, GUST Font License,
+  https://ctan.org/pkg/newcomputermodern
+* DejaVu Sans Mono, Bitstream Vera Fonts license and public domain changes,
+  https://dejavu-fonts.github.io/License.html"""
+
+
+def typst_components(documentation=Path("/usr/share/doc/opensiddur-typst")):
+    """The Typst binary (scripts/install_typst.py): a release archive, not a system package."""
+    if not (documentation / "manifest.json").exists():
+        return []
+    manifest = json.loads((documentation / "manifest.json").read_text())
+    return [
+        {
+            "name": "Typst",
+            "version": manifest["version"],
+            "license": "Apache-2.0",
+            "source": f"{manifest['source']}/tree/v{manifest['version']}",
+            "text": "\n\n".join(
+                [
+                    (documentation / name).read_text(errors="replace")
+                    for name in ("LICENSE", "NOTICE")
+                    if (documentation / name).is_file()
+                ]
+                + [TYPST_EMBEDDED_FONTS]
+            ),
+        }
+    ]
+
+
 def generate(
     bundle,
     processor,
@@ -126,6 +159,7 @@ def generate(
                 "text": "\n\n".join(texts),
             }
         )
+    components.extend(typst_components())
     frontend = Path(".bundle/frontend-notices.json")
     if frontend.exists():
         components.extend(json.loads(frontend.read_text()))
