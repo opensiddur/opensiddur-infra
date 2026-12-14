@@ -43,7 +43,7 @@ No upstream commits are pinned in this repository; each deployment finds them (`
 
 The preview substitutes the synthetic `preview-he`/`preview-en` works (pinned in `previews.lock.json`) for the selected work and sources. They exercise representative structures and conditions but cannot illustrate every project's annotations or source coverage. Full builds preserve the selected settings without demo overrides.
 
-All processor settings are editable; this hosted service accepts installed fonts and managed PNG/JPEG logos, not arbitrary filesystem paths, uploaded XML, remote assets or custom TeX.
+All processor settings are editable, including the PDF engine (`print.engine`: LuaLaTeX, the default, or Typst); this hosted service accepts installed fonts and managed PNG/JPEG logos, not arbitrary filesystem paths, uploaded XML, remote assets or custom TeX.
 
 ## License
 

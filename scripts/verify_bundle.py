@@ -276,7 +276,8 @@ if typst_engine:
         work = Path(directory)
         secret = Path(other) / "private.txt"
         secret.write_text("another build's private data")
-        for target in ("/etc/passwd", str(secret)):
+        relative = f"../{Path(other).name}/private.txt"
+        for target in ("/etc/passwd", str(secret), relative):
             (work / "policy.typ").write_text(f'#read("{target}")\n')
             result = subprocess.run(
                 [typst, "compile", "--root", str(work), "policy.typ"],

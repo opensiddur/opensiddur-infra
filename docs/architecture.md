@@ -60,7 +60,7 @@ C4Container
         Container(api, "Builder API", "Python / FastAPI; Cloud Run", "Authenticates requests, validates settings and coordinates work")
         ContainerDb(records, "Application records", "Firestore", "Accounts, presets, builds, quotas, progress and dispatch state")
         ContainerQueue(tasks, "Work queues", "Cloud Tasks", "Durable dispatch and private preview requests")
-        Container(workers, "Compiler workers", "Python / LuaLaTeX; Cloud Run", "Full-build Jobs and a private preview service")
+        Container(workers, "Compiler workers", "Python / LuaLaTeX or Typst; Cloud Run", "Full-build Jobs and a private preview service")
         ContainerDb(files, "Private files", "Cloud Storage", "Artifacts, compiler logs and managed logos")
         Container(clock, "Maintenance trigger", "Cloud Scheduler", "Invokes reconciliation and cleanup")
     }
@@ -185,7 +185,7 @@ C4Component
     Container_Boundary(worker, "Compiler worker") {
         Component(coordinator, "Execution coordinator", "worker.py / builds.py", "Claims work, enforces limits and publishes outcomes")
         Component(compiler, "Text compiler", "Pinned opensiddur-processor", "Resolves sources, priorities and conditional text into compiled XML")
-        Component(renderers, "Output renderers", "HTML / TeX / LuaLaTeX", "Applies typography and produces requested formats")
+        Component(renderers, "Output renderers", "HTML / TeX / LuaLaTeX or Typst", "Applies typography and produces requested formats")
         Component(diagnostics, "Progress and diagnostics", "runner.py / progress.py", "Observes real PDF passes and retains private compiler logs")
         ComponentDb(workspace, "Per-build workspace", "Temporary files + private SQLite copy", "Separates intermediates and reference-index writes between builds")
     }
@@ -223,7 +223,17 @@ referenced relatively, rather than requiring broader file permissions. A change
 to the TeX stack or fonts can change glyph placement, bidirectional punctuation,
 and pagination; visual PDF checks are therefore part of rendering verification.
 
-Progress records contain step names and actual LuaLaTeX pass counts, not rendered
+The processor can also set the PDF with Typst, when a book's settings choose
+`print.engine: typst` (LuaLaTeX remains the default). The worker image carries the
+Typst release the processor's engine names, its checksum pinned in
+`typst.lock.json` (`scripts/install_typst.py`). Typst reads only files below the
+build's working directory and has no shell; it finds the installed fonts itself,
+not through fontconfig, so the image check confirms that it knows every offered
+family by the same name. A Typst build asks for no TeX and needs no TeX font
+cache; the TeX output format is still the LuaLaTeX source of the book.
+
+Progress records contain step names and actual LuaLaTeX pass counts (for Typst,
+the number of Typst runs, several for each window of a long book), not rendered
 book text or guessed completion percentages. Compiler logs may contain document
 text, so they are private artifacts. They are capped, checkpointed during longer
 runs, and retained when a format fails. Reconciliation can preserve previously
