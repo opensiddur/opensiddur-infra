@@ -424,7 +424,7 @@ export function App() {
     tab === "Customs"
       ? ["readings", "print_once", "electronic"]
       : tab === "Typography"
-        ? ["typography"]
+        ? ["typography", ...(schema?.properties?.print ? ["print"] : [])]
         : tab === "Distribution"
           ? ["distribution"]
           : [];

@@ -101,6 +101,7 @@ class ProgressTests(unittest.TestCase):
         old_steps=False,
         kind="full",
         formats=("pdf",),
+        settings=None,
     ):
         """Run a full PDF build against fake subprocesses.
 
@@ -108,7 +109,7 @@ class ProgressTests(unittest.TestCase):
         writing SYNTHETIC_PROBLEMS), "usage" (exit 2, no report) or "broken" (exit 1).
         ``old_steps`` stores the step plan of a build queued before the check existed.
         """
-        modules = []
+        modules, commands = [], []
         store, outputs = MemoryStore(), Outputs()
         self.store = store
         store.atomic(
@@ -126,7 +127,11 @@ class ProgressTests(unittest.TestCase):
         )
         builds = Builds(store, "test")
         row = builds.submit(
-            "owner", {"book": {"project": "synthetic"}}, list(formats), kind, "test"
+            "owner",
+            settings or {"book": {"project": "synthetic"}},
+            list(formats),
+            kind,
+            "test",
         )
         if old_steps:
             builds.update(
@@ -151,6 +156,7 @@ class ProgressTests(unittest.TestCase):
                 def __init__(self, command, **kwargs):
                     module = command[3]
                     modules.append(module)
+                    commands.append([str(part) for part in command])
                     self.first = True
                     if module == "opensiddur.exporter.check_book":
                         self.returncode = {
@@ -195,6 +201,7 @@ class ProgressTests(unittest.TestCase):
             with (
                 patch("opensiddur_infra.worker.subprocess.Popen", Process),
                 patch("opensiddur_infra.worker.time.sleep"),
+                patch("opensiddur_infra.worker.prepare_tex_cache") as tex_cache,
             ):
                 if cancel:
                     with self.assertRaises(RuntimeError):
@@ -202,7 +209,37 @@ class ProgressTests(unittest.TestCase):
                 else:
                     execute(row["id"], config, store, outputs)
         self.modules = modules
+        self.commands = commands
+        self.tex_cache_prepared = tex_cache.called
         return builds.get("owner", row["id"]), outputs
+
+    def pdf_command(self):
+        return next(c for c in self.commands if c[3] == "opensiddur.exporter.pdf.pdf")
+
+    def test_latex_pdf_keeps_its_tex_source_and_font_cache(self):
+        self.run_worker()
+        self.assertIn("--tex-output", self.pdf_command())
+        self.assertTrue(self.tex_cache_prepared)
+
+    def test_typst_pdf_asks_for_no_tex_and_needs_no_tex_font_cache(self):
+        self.run_worker(
+            settings={
+                "book": {"project": "synthetic"},
+                "print": {"engine": "typst"},
+            },
+            formats=("tex", "pdf"),
+        )
+        self.assertNotIn("--tex-output", self.pdf_command())
+        self.assertIn("--build-dir", self.pdf_command())
+        self.assertFalse(self.tex_cache_prepared)
+        # The TeX output is still made: it is the LuaLaTeX source of the book.
+        self.assertIn("opensiddur.exporter.tex.latex", self.modules)
+
+    def test_explicit_latex_engine_is_the_default(self):
+        self.run_worker(
+            settings={"book": {"project": "synthetic"}, "print": {"engine": "latex"}}
+        )
+        self.assertIn("--tex-output", self.pdf_command())
 
     def test_pdf_failure_preserves_private_logs_and_actual_pass(self):
         row, outputs = self.run_worker()
@@ -426,3 +463,52 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(
                 json.loads(event.read_text()), {"pass": 2, "phase": "typesetting"}
             )
+
+
+class TypstProgressTests(unittest.TestCase):
+    def test_typst_compiles_count_as_runs_and_its_queries_do_not(self):
+        from opensiddur_infra.runner import PassCounter
+
+        counter = PassCounter("/opt/bin/typst")
+        self.assertEqual(
+            counter.event(["/opt/bin/typst", "compile", "w0.typ"]),
+            {"pass": 1, "phase": "typst"},
+        )
+        self.assertIsNone(counter.event(["typst", "query", "w0.typ", "<mark>"]))
+        self.assertIsNone(counter.event(["typst", "--version"]))
+        self.assertIsNone(counter.event(["pdftotext", "w0.pdf", "-"]))
+        self.assertEqual(
+            counter.event(["typst", "compile", "w1.typ"]),
+            {"pass": 2, "phase": "typst"},
+        )
+
+    def test_typst_runs_show_on_the_pdf_step_beyond_latex_pass_limit(self):
+        from opensiddur_infra.progress import Progress
+
+        store = MemoryStore()
+        store.atomic(
+            ["account:owner"],
+            lambda rows: rows.update(
+                {
+                    "account:owner": {
+                        "kind": "account",
+                        "owner": "owner",
+                        "enabled": True,
+                        "consent": {"version": "test"},
+                    }
+                }
+            ),
+        )
+        builds = Builds(store, "test")
+        row = builds.submit(
+            "owner", {"book": {"project": "synthetic"}}, ["pdf"], "full", "test"
+        )
+        progress = Progress(builds, row["id"], row["steps"])
+        progress.pdf_pass({"pass": 250, "phase": "typst"})
+        stored = store.get("build:" + row["id"])
+        pdf = next(step for step in stored["steps"] if step["id"] == "pdf")
+        self.assertEqual((pdf["pass_number"], pdf["phase"]), (250, "typst"))
+        self.assertEqual(stored["stage"], "Typeset PDF · Typst run 250")
+        # LuaLaTeX passes stay bounded as before.
+        progress.pdf_pass({"pass": 250, "phase": "typesetting"})
+        self.assertEqual(store.get("build:" + row["id"])["stage"], stored["stage"])

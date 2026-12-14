@@ -77,3 +77,28 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(
             by_name["GPL-2"]["source"], "https://packages.ubuntu.com/base-files"
         )
+
+
+class TypstNoticeTests(unittest.TestCase):
+    def test_typst_is_listed_with_its_licence_and_embedded_fonts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            docs = Path(directory)
+            (docs / "manifest.json").write_text(
+                json.dumps(
+                    {"version": "0.15.1", "source": "https://github.com/typst/typst"}
+                )
+            )
+            (docs / "LICENSE").write_text("Apache License, synthetic")
+            (docs / "NOTICE").write_text("Third-party notices, synthetic")
+            [component] = notices.typst_components(docs)
+        self.assertEqual(component["name"], "Typst")
+        self.assertEqual(component["license"], "Apache-2.0")
+        self.assertEqual(
+            component["source"], "https://github.com/typst/typst/tree/v0.15.1"
+        )
+        for text in ("Apache License", "Third-party notices", "Libertinus Serif"):
+            self.assertIn(text, component["text"])
+
+    def test_no_typst_without_its_install(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(notices.typst_components(Path(directory)), [])

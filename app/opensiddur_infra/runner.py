@@ -27,6 +27,30 @@ def portable_notice_renderer(original, output):
     return render
 
 
+class PassCounter:
+    """The PDF step's progress, from the typesetter commands the processor runs."""
+
+    def __init__(self, typst="typst"):
+        self.typst = Path(typst).name
+        self.latex_passes = self.typst_runs = 0
+
+    def event(self, command):
+        """The progress event a command makes, or None for one that is no typesetting."""
+        if not isinstance(command, (list, tuple)) or not command:
+            return None
+        executable = Path(str(command[0])).name
+        if executable == "lualatex":
+            self.latex_passes += 1
+            return {"pass": self.latex_passes, "phase": "typesetting"}
+        if executable == "bibtex":
+            return {"pass": self.latex_passes, "phase": "bibliography"}
+        if executable == self.typst and len(command) > 1 and command[1] == "compile":
+            # The Typst engine compiles each window of a long book more than once.
+            self.typst_runs += 1
+            return {"pass": self.typst_runs, "phase": "typst"}
+        return None
+
+
 def main():
     from opensiddur.exporter.refdb import ReferenceDatabase
 
@@ -35,30 +59,14 @@ def main():
     ReferenceDatabase.__init__.__defaults__ = (Path(os.environ["REFERENCE_DB"]),)
     progress_file = os.environ.get("BUILD_PROGRESS_FILE")
     original_run = subprocess.run
-    pass_number = 0
+    counter = PassCounter(os.environ.get("OPENSIDDUR_TYPST") or "typst")
 
     def observed_run(command, *args, **kwargs):
-        nonlocal pass_number
-        executable = (
-            Path(str(command[0])).name
-            if isinstance(command, (list, tuple)) and command
-            else ""
-        )
-        if progress_file and executable in {"lualatex", "bibtex"}:
-            if executable == "lualatex":
-                pass_number += 1
+        event = counter.event(command)
+        if progress_file and event is not None:
             path = Path(progress_file)
             temporary = path.with_suffix(".tmp")
-            temporary.write_text(
-                json.dumps(
-                    {
-                        "pass": pass_number,
-                        "phase": "typesetting"
-                        if executable == "lualatex"
-                        else "bibliography",
-                    }
-                )
-            )
+            temporary.write_text(json.dumps(event))
             temporary.replace(path)
         return original_run(command, *args, **kwargs)
 

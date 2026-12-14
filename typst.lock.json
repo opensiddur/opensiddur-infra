@@ -1,0 +1,7 @@
+{
+  "version": "0.15.1",
+  "source": "https://github.com/typst/typst",
+  "sha256": {
+    "x86_64": "a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c"
+  }
+}

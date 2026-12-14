@@ -26,3 +26,9 @@ it("uses recorded output outcomes for older builds without inventing pass counts
   expect(screen.getByRole('img',{name:'Failed'})).toBeTruthy();
   expect(screen.queryByText(/PDF pass/)).toBeNull();
 });
+
+it("names Typst runs, not PDF passes, when Typst sets the PDF", () => {
+  render(<BuildProgress build={{ steps: [{ id: "pdf", label: "Typeset PDF", state: "running", pass_number: 12, phase: "typst" }] }} />);
+  expect(screen.getByText(/Typst run 12/)).toBeTruthy();
+  expect(screen.queryByText(/PDF pass/)).toBeNull();
+});
