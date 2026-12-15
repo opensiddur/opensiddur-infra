@@ -239,6 +239,29 @@ Policy check.
     assert result.returncode == 0, result.stdout.decode(errors="replace")[-4000:]
     assert (work / "private-output.txt").read_text() == "ok"
 
+    # Asking for a face the image lacks (a font chain's fallback) must not rebuild the font
+    # index: a rebuild under this policy loses every system font (tex/luaotfload.conf).
+    source = r"""\documentclass{article}
+\usepackage{fontspec}
+\begin{document}
+\IfFontExistsTF{Opensiddur Missing Probe}{\errmessage{Missing face found}}{}
+\IfFontExistsTF{Frank Ruehl CLM}{}{\errmessage{Installed face lost after a missing one}}
+\newfontfamily\probe{Frank Ruehl CLM}
+{\probe Font check.}
+\end{document}
+"""
+    (work / "fonts.tex").write_text(source)
+    result = subprocess.run(
+        ["lualatex", "-interaction=nonstopmode", "-halt-on-error", "fonts.tex"],
+        cwd=work,
+        env=os.environ | tex_environment(work),
+        capture_output=True,
+        check=False,
+    )
+    output = result.stdout.decode(errors="replace")
+    assert result.returncode == 0, output[-4000:]
+    assert "Reload initiated" not in output, output[-4000:]
+
 
 # The processor's Typst engine (print.engine: typst), when the deployed processor has one.
 typst_engine = "print" in schema["properties"]
