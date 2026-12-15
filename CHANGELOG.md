@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- PDF builds work again in development: since opensiddur-processor's glyph-fallback change
+  (#371), a font chain naming a face the image lacks (the default Hebrew chain's SBL Hebrew)
+  made luaotfload rebuild its font index mid-build. Under the worker's file-access policy the
+  rebuild could not read the system font configuration and dropped every system font, so
+  Frank Ruehl CLM was "not found". The image now turns off luaotfload's live rebuild
+  (`tex/luaotfload.conf`), and the image check confirms that a missing face leaves the
+  installed ones found.
+
 - With an opensiddur-processor that has the Typst engine, the Builder can set a book's PDF
   with Typst instead of LuaLaTeX: `print.engine` on the Typography tab, with
   `print.typst.window`. LuaLaTeX stays the default. The worker image installs the Typst
