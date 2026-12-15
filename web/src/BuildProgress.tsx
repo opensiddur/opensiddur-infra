@@ -16,7 +16,7 @@ export function BuildProgress({ build, children, showSteps = true }: { build: Va
         <span className="step-icon" role="img" aria-label={names[step.state] || step.state}>
           {step.state === "succeeded" ? "✓" : step.state === "failed" ? "✕" : step.state === "running" ? "…" : "–"}
         </span>
-        <span>{step.label}{step.pass_number ? <small> · PDF pass {step.pass_number}{step.phase === "bibliography" ? " · bibliography" : ""}</small> : null}</span>
+        <span>{step.label}{step.pass_number ? <small>{step.phase === "typst" ? ` · Typst run ${step.pass_number}` : ` · PDF pass ${step.pass_number}${step.phase === "bibliography" ? " · bibliography" : ""}`}</small> : null}</span>
       </li>)}
     </ol> : <p className="hint">Detailed steps were not recorded for this build yet.</p>)}
     {children}

@@ -48,6 +48,13 @@ def tex_environment(work):
     }
 
 
+def pdf_engine(settings):
+    """The typesetter a build's settings choose: ``latex`` (the default) or ``typst``."""
+    section = settings.get("print")
+    engine = section.get("engine") if isinstance(section, dict) else None
+    return engine or "latex"
+
+
 def prepare_tex_cache(work, source=Path("/usr/share/opensiddur-tex-cache")):
     """Seed a private font cache; discovery outside the build is restricted at runtime."""
     destination = work / "texmf-cache"
@@ -193,7 +200,8 @@ def execute(identifier, config=None, store=None, storage=None):
             settings_file.write_text(
                 yaml.safe_dump(settings, allow_unicode=True, sort_keys=False)
             )
-            if "pdf" in row["formats"]:
+            engine = pdf_engine(settings)
+            if "pdf" in row["formats"] and engine == "latex":
                 prepare_tex_cache(work)
             env = (
                 os.environ
@@ -402,8 +410,12 @@ def execute(identifier, config=None, store=None, storage=None):
                                     settings_file,
                                     "--build-dir",
                                     work / "pdf-build",
-                                    "--tex-output",
-                                    work / "pdf-source.tex",
+                                    # Typst writes no TeX, and refuses to be asked for it.
+                                    *(
+                                        ["--tex-output", work / "pdf-source.tex"]
+                                        if engine == "latex"
+                                        else []
+                                    ),
                                 ],
                                 "Typesetting PDF",
                             )

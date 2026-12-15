@@ -25,8 +25,11 @@ EXPOSE 8080
 CMD ["python", "-m", "uvicorn", "opensiddur_infra.api:production_app", "--factory", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]
 FROM common AS worker
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends texlive-luatex texlive-latex-extra texlive-bibtex-extra texlive-humanities texlive-lang-other texlive-lang-european texlive-lang-arabic texlive-fonts-recommended && rm -rf /var/lib/apt/lists/* && mktexlsr && fc-cache -f
+RUN apt-get update && apt-get install -y --no-install-recommends texlive-luatex texlive-latex-extra texlive-bibtex-extra texlive-humanities texlive-lang-other texlive-lang-european texlive-lang-arabic texlive-fonts-recommended poppler-utils && rm -rf /var/lib/apt/lists/* && mktexlsr && fc-cache -f
+RUN install -D -m 644 tex/luaotfload.conf /usr/share/texmf/tex/luaotfload/luaotfload.conf && mktexlsr
 RUN TEXMFCACHE=/usr/share/opensiddur-tex-cache luaotfload-tool --update --force && chmod -R a+rX /usr/share/opensiddur-tex-cache
+# The processor's optional Typst PDF engine (print.engine: typst); a no-op for a processor without it.
+RUN python scripts/install_typst.py /opt/processor
 RUN python scripts/notices.py
 USER builder
 CMD ["python", "-m", "opensiddur_infra.worker"]

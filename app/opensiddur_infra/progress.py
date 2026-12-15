@@ -67,10 +67,12 @@ class Progress:
     def pdf_pass(self, event):
         number = event.get("pass")
         phase = event.get("phase", "typesetting")
+        # A Typst build runs typst several times for each window of a long book.
+        limit = 10000 if phase == "typst" else 100
         if (
             not isinstance(number, int)
-            or not 1 <= number <= 100
-            or phase not in {"typesetting", "bibliography"}
+            or not 1 <= number <= limit
+            or phase not in {"typesetting", "bibliography", "typst"}
         ):
             return
         if (number, phase) == self.pdf_event:
@@ -80,7 +82,9 @@ class Progress:
         step.update(pass_number=number, phase=phase)
         self.builds.update(
             self.identifier,
-            stage=f"Typeset PDF · pass {number}"
+            stage=f"Typeset PDF · Typst run {number}"
+            if phase == "typst"
+            else f"Typeset PDF · pass {number}"
             + (" · bibliography" if phase == "bibliography" else ""),
             steps=copy.deepcopy(self.steps),
         )
