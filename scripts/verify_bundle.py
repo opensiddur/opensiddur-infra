@@ -10,6 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from lxml import etree
+from opensiddur.exporter import typography
 from opensiddur.exporter.derived_settings import STATIC_DEFAULTS
 from opensiddur.exporter.settings import SettingsYaml, validate_settings
 from opensiddur.exporter.typography import resolve_font
@@ -283,13 +284,31 @@ if typst_engine:
     assert any(c["name"] == "Typst" for c in notices["components"]), (
         "Typst missing from the software notices"
     )
-    # Typst finds fonts itself, not through fontconfig: every family the builder offers must
-    # be one Typst knows by the same name.
+    # Typst finds fonts itself, not through fontconfig, and names some families differently:
+    # it drops style words ("Mplus 1p Bold" is "Mplus 1p"), prefers some fonts' short legacy
+    # names ("Noto Sans CanAborig") and files Shlomo under its typographic family, "Ezra SIL
+    # SR". A book set with Typst that names such a family falls back to the next face in its
+    # chain. The faces of the processor's default chains must all be found by name; the rest
+    # are reported, not refused.
     typst_families = set(
         subprocess.check_output([typst, "fonts"], text=True).splitlines()
     )
-    unknown = sorted(set(font_catalog["installed"]) - typst_families)
-    assert not unknown, f"Typst does not find these installed families: {unknown}"
+    installed = set(font_catalog["installed"])
+    defaults = {
+        name
+        for chain in getattr(typography, "_DEFAULT_FONTS", {}).values()
+        for name in chain
+        if name in installed
+    }
+    assert defaults, "No installed face in the processor's default font chains"
+    unknown = sorted(defaults - typst_families)
+    assert not unknown, f"Typst does not find these default faces: {unknown}"
+    renamed = sorted(installed - typst_families)
+    if renamed:
+        print(
+            f"Typst knows {len(renamed)} installed families by another name, "
+            f"so a Typst book cannot select them: {renamed}"
+        )
 
     # Typst reads only below --root, and has no shell: nothing outside the build.
     with (

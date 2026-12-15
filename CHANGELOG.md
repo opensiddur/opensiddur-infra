@@ -15,8 +15,10 @@
   `print.typst.window`. LuaLaTeX stays the default. The worker image installs the Typst
   version the processor names (checked against the SHA-256 digest GitHub publishes for it) and
   poppler-utils; build progress counts Typst runs; Typst and the fonts it embeds are in the software notices. The
-  image check confirms Typst finds every installed font family, cannot read outside a build,
-  and makes the preview book's PDF. The TeX output is the LuaLaTeX source whichever engine
+  image check confirms Typst finds the faces of the processor's default font chains, cannot
+  read outside a build, and makes the preview book's PDF. Typst knows some installed families
+  by another name (Shlomo, M+ 1p and Shuneet weights, long Noto names), so a Typst book that
+  names one falls back to the next face in its chain; the image check lists them. The TeX output is the LuaLaTeX source whichever engine
   sets the PDF.
 
 - A book build that fails, or is cancelled before any format finishes, no longer counts
