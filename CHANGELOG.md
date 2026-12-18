@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- With an opensiddur-processor that gives Typst its own copy of a face it names differently
+  (opensiddur-processor#456), a Typst book can use every installed family, Shlomo included,
+  and the image check now requires that: each installed family must be selectable by Typst,
+  directly or through its renamed copy. With an older processor it still only lists the
+  families Typst knows by another name.
+
 - PDF builds work again in development: since opensiddur-processor's glyph-fallback change
   (#371), a font chain naming a face the image lacks (the default Hebrew chain's SBL Hebrew)
   made luaotfload rebuild its font index mid-build. Under the worker's file-access policy the

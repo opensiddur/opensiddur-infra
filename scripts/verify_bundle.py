@@ -287,9 +287,10 @@ if typst_engine:
     # Typst finds fonts itself, not through fontconfig, and names some families differently:
     # it drops style words ("Mplus 1p Bold" is "Mplus 1p"), prefers some fonts' short legacy
     # names ("Noto Sans CanAborig") and files Shlomo under its typographic family, "Ezra SIL
-    # SR". A book set with Typst that names such a family falls back to the next face in its
-    # chain. The faces of the processor's default chains must all be found by name; the rest
-    # are reported, not refused.
+    # SR". The faces of the processor's default chains must all be found by name. A processor
+    # with typst/fonts.py (opensiddur-processor#456) gives Typst a renamed copy of each face it
+    # names otherwise, so every installed family must then be selectable; an older one only
+    # has the renamed families listed.
     typst_families = set(
         subprocess.check_output([typst, "fonts"], text=True).splitlines()
     )
@@ -303,12 +304,37 @@ if typst_engine:
     assert defaults, "No installed face in the processor's default font chains"
     unknown = sorted(defaults - typst_families)
     assert not unknown, f"Typst does not find these default faces: {unknown}"
-    renamed = sorted(installed - typst_families)
-    if renamed:
-        print(
-            f"Typst knows {len(renamed)} installed families by another name, "
-            f"so a Typst book cannot select them: {renamed}"
+    try:
+        from opensiddur.exporter.typst.fonts import plan_fonts, write_font_directory
+    except ImportError:
+        plan_fonts = None
+    if plan_fonts is not None:
+        with tempfile.TemporaryDirectory(prefix="typst-fonts-") as directory:
+            plan = plan_fonts(sorted(installed), typst)
+            problems = write_font_directory(plan, Path(directory))
+            assert not problems, problems
+            selectable = set(
+                subprocess.check_output(
+                    [typst, "fonts", "--font-path", directory], text=True
+                ).splitlines()
+            )
+        unselectable = sorted(
+            name for name in installed if plan.typst_name(name) not in selectable
         )
+        assert not unselectable, (
+            f"A Typst book cannot select these installed families: {unselectable}"
+        )
+        print(
+            f"Typst selects all {len(installed)} installed families; "
+            f"{len(plan.names)} through a renamed copy"
+        )
+    else:
+        renamed = sorted(installed - typst_families)
+        if renamed:
+            print(
+                f"Typst knows {len(renamed)} installed families by another name, "
+                f"so a Typst book cannot select them: {renamed}"
+            )
 
     # Typst reads only below --root, and has no shell: nothing outside the build.
     with (
